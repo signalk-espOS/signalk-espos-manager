@@ -42,9 +42,10 @@ export interface RegistryBoard {
    * chip whose image never reported one (the BLE gateway's ESP32 dev kit
    * image beside the Aptinex IsolPoE's), the flag keeps the devices already
    * in the field on their updates, which would otherwise be withheld as
-   * ambiguous. Counts only for a single board per chip, not on a board that
-   * also declares `reportedAs`, and only while every other board on the chip
-   * declares `reportedAs`: one that declares neither may be silent too.
+   * ambiguous. Counts only when it is the one flag on the chip, on a board
+   * that does not also declare `reportedAs`, and while every other board on
+   * the chip declares `reportedAs`: one that declares neither may be silent
+   * too.
    */
   reportsNoBoard?: boolean;
   /**

@@ -135,18 +135,19 @@ function unreportedBoardOn(
 ): string | undefined {
   const onTarget = (boards ?? []).filter((board) => board.target === target);
   if (onTarget.length === 1) return onTarget[0]?.id;
-  // A board that declares what it reports is identified by that, not by
-  // silence. Two boards both reporting none is a registry error, and picking
-  // either would be the guess this module refuses.
   // A blank reportedAs names nothing: a device reporting blanks is silent
   // (boardIdFromReport trims), so it must not count as a name here either.
   const named = (board: RegistryBoard) =>
     board.reportedAs !== undefined && board.reportedAs.trim() !== "";
-  const silent = onTarget.filter(
-    (board) => board.reportsNoBoard === true && !named(board),
-  );
-  const [only] = silent;
-  if (silent.length !== 1 || only === undefined) return undefined;
+  // Exactly one flagged board, and one that does not also name itself. Two
+  // flags, or a flag beside reportedAs, contradict each other: a silent device
+  // could be either board (a named board's older firmware may say nothing),
+  // and picking one is the guess this module refuses.
+  const flagged = onTarget.filter((board) => board.reportsNoBoard === true);
+  const [only] = flagged;
+  if (flagged.length !== 1 || only === undefined || named(only)) {
+    return undefined;
+  }
   // And only while every other board on the chip names itself: one that
   // declares neither may report nothing as well, and its devices would be
   // sent the flagged board's image.

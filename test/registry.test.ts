@@ -577,6 +577,12 @@ describe("matchDevice", () => {
       expect(
         matchDevice(twoBoards([devkit, alsoSilent]), esp32).build,
       ).toBeUndefined();
+      // A second flag on a board that names itself contradicts the entry:
+      // that board's older firmware may say nothing, so neither is offered.
+      const flaggedAndNamed = { ...aptinex, reportsNoBoard: true };
+      expect(
+        matchDevice(twoBoards([devkit, flaggedAndNamed]), esp32).build,
+      ).toBeUndefined();
       // A board that says what it reports is not silent, whatever the flag.
       const contradictory = { ...aptinex, reportsNoBoard: true };
       expect(
