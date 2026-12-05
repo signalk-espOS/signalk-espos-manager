@@ -93,11 +93,12 @@ export function boardIdFromReport(
  * application's manifest, null when its chip is not known yet and the answer
  * depends on it.
  *
- * Follows `matchDevice()`'s sole-board rule. A device that reports no board,
- * on a chip for which the project declares exactly one, is that board: its
- * labelled builds are in that board's manifest only, and the application's
- * manifest leaves them out. A device that reports a board nobody claims keeps
- * the application's manifest, which offers it only board-agnostic builds, as
+ * Follows `matchDevice()`'s rule for a device that reports no board: on a
+ * chip for which the project declares exactly one board, or one whose
+ * firmware reports none (`reportsNoBoard`), it is that board. Its labelled
+ * builds are in that board's manifest only, and the application's manifest
+ * leaves them out. A device that reports a board nobody claims keeps the
+ * application's manifest, which offers it only board-agnostic builds, as
  * `matchDevice()` does.
  */
 export function manifestBoardId(
@@ -110,25 +111,47 @@ export function manifestBoardId(
     return boardIdFromReport(boards, reported);
   }
   if (target !== undefined) {
-    const sole = soleBoardOn(boards, target);
-    if (sole === undefined) return undefined;
+    const unreported = unreportedBoardOn(boards, target);
+    if (unreported === undefined) return undefined;
     // No board without a successful read may still be a board nobody claims.
-    return boardRead ? sole : null;
+    return boardRead ? unreported : null;
   }
   const chips = new Set((boards ?? []).map((board) => board.target));
-  const someSole = [...chips].some(
-    (chip) => soleBoardOn(boards, chip) !== undefined,
+  const someUnreported = [...chips].some(
+    (chip) => unreportedBoardOn(boards, chip) !== undefined,
   );
-  return someSole ? null : undefined;
+  return someUnreported ? null : undefined;
 }
 
-/** The project's board on a chip when it declares exactly one there. */
-function soleBoardOn(
+/**
+ * The board a device on this chip is when it reports none: the project's
+ * only board there, or, where it declares several, the one whose firmware
+ * reports no board (`reportsNoBoard`) while every other one declares what it
+ * reports (`reportedAs`). Undefined when neither settles it.
+ */
+function unreportedBoardOn(
   boards: readonly RegistryBoard[] | undefined,
   target: Target | undefined,
 ): string | undefined {
   const onTarget = (boards ?? []).filter((board) => board.target === target);
-  return onTarget.length === 1 ? onTarget[0]?.id : undefined;
+  if (onTarget.length === 1) return onTarget[0]?.id;
+  // A board that declares what it reports is identified by that, not by
+  // silence. Two boards both reporting none is a registry error, and picking
+  // either would be the guess this module refuses.
+  // A blank reportedAs names nothing: a device reporting blanks is silent
+  // (boardIdFromReport trims), so it must not count as a name here either.
+  const named = (board: RegistryBoard) =>
+    board.reportedAs !== undefined && board.reportedAs.trim() !== "";
+  const silent = onTarget.filter(
+    (board) => board.reportsNoBoard === true && !named(board),
+  );
+  const [only] = silent;
+  if (silent.length !== 1 || only === undefined) return undefined;
+  // And only while every other board on the chip names itself: one that
+  // declares neither may report nothing as well, and its devices would be
+  // sent the flagged board's image.
+  const othersNamed = onTarget.every((board) => board === only || named(board));
+  return othersNamed ? only.id : undefined;
 }
 
 export interface MatchDeviceOptions {
@@ -184,7 +207,7 @@ function buildForTarget(
   target: Target | undefined,
   board: string | undefined,
   boardsOnTarget: number,
-  soleBoardId?: string,
+  unreportedBoardId?: string,
   boardReported = false,
 ): RegistryBuild | undefined {
   // No established target means no offer. Treating undefined as "anything
@@ -212,13 +235,17 @@ function buildForTarget(
   if (agnostic !== undefined && boardsOnTarget <= 1) return agnostic;
 
   // Where the project declares one board on this chip, a build labelled with
-  // that board is for every device of this app and target, whether or not the
-  // firmware reports a board. Requiring the report here withheld every update
-  // from firmware that never sets `hardware.board`, the BLE gateway's among
-  // them, although no other board could be meant. A device that names a
-  // board nobody claims is not one of these: it may be different hardware.
-  if (!boardReported && soleBoardId !== undefined) {
-    const labelled = candidates.find((build) => build.boardId === soleBoardId);
+  // that board is for every device of this app and target that reports no
+  // board. Requiring the report here withheld every update from firmware that
+  // never sets `hardware.board`, the BLE gateway's among them, although no
+  // other board could be meant. The same holds where the chip has several
+  // boards and exactly one of them reports none (`reportsNoBoard`): the others
+  // name themselves. A device that names a board nobody claims is not one of
+  // these: it may be different hardware.
+  if (!boardReported && unreportedBoardId !== undefined) {
+    const labelled = candidates.find(
+      (build) => build.boardId === unreportedBoardId,
+    );
     if (labelled !== undefined) return labelled;
   }
 
@@ -264,7 +291,7 @@ export function matchDevice(
     (board) => board.target === options.target,
   );
   const boardsOnTarget = onTarget.length;
-  const soleBoardId = soleBoardOn(project.boards, options.target);
+  const unreportedBoardId = unreportedBoardOn(project.boards, options.target);
 
   // options.board is what the DEVICE reported (a firmware-chosen name); builds
   // are keyed by the registry's board id. Resolve one to the other through the
@@ -278,7 +305,7 @@ export function matchDevice(
       options.target,
       boardId,
       boardsOnTarget,
-      options.boardRead === false ? undefined : soleBoardId,
+      options.boardRead === false ? undefined : unreportedBoardId,
       options.board !== undefined && options.board.trim() !== "",
     );
     if (build === undefined) continue;

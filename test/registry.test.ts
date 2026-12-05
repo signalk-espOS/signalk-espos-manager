@@ -492,6 +492,114 @@ describe("matchDevice", () => {
     ).toBeUndefined();
   });
 
+  describe("a second board on a chip whose image reports none", () => {
+    // projects/ble-gateway.json once the Aptinex IsolPoE has its own image:
+    // the ESP32 dev kit image reports no board, the Aptinex's names itself.
+    const devkit = {
+      id: "esp32-devkit",
+      target: "esp32" as const,
+      name: "ESP32 development board",
+      reportsNoBoard: true,
+    };
+    const aptinex = {
+      id: "aptinex-isolpoe",
+      target: "esp32" as const,
+      name: "Aptinex IsolPoE",
+      reportedAs: "Aptinex IsolPoE",
+    };
+    const twoBoards = (boards: RegistryProject["boards"]): RegistryProject => ({
+      ...cockpit,
+      boards,
+      releases: [
+        {
+          version: "1.5.0",
+          tag: "v1.5.0",
+          channel: "stable",
+          builds: [
+            {
+              target: "esp32",
+              boardId: "esp32-devkit",
+              otaUrl: "https://example.invalid/ble-gateway-esp32-ota.bin",
+            },
+            {
+              target: "esp32",
+              boardId: "aptinex-isolpoe",
+              otaUrl:
+                "https://example.invalid/ble-gateway-aptinex-isolpoe-ota.bin",
+            },
+          ],
+        },
+      ],
+    });
+    const esp32 = {
+      ...base,
+      target: "esp32" as const,
+      runningVersion: "1.4.0",
+    };
+
+    it("offers the silent board's build to a device that reports none", () => {
+      expect(
+        matchDevice(twoBoards([devkit, aptinex]), esp32).build?.otaUrl,
+      ).toBe("https://example.invalid/ble-gateway-esp32-ota.bin");
+    });
+
+    it("offers the named board its own build", () => {
+      expect(
+        matchDevice(twoBoards([devkit, aptinex]), {
+          ...esp32,
+          board: "Aptinex IsolPoE",
+        }).build?.otaUrl,
+      ).toBe("https://example.invalid/ble-gateway-aptinex-isolpoe-ota.bin");
+    });
+
+    it("withholds both from a board nobody claims, or one not yet read", () => {
+      const project = twoBoards([devkit, aptinex]);
+      expect(
+        matchDevice(project, { ...esp32, board: "Some other ESP32 board" })
+          .build,
+      ).toBeUndefined();
+      expect(
+        matchDevice(project, { ...esp32, boardRead: false }).build,
+      ).toBeUndefined();
+    });
+
+    it("withholds both from a silent device unless one board is declared silent", () => {
+      const unflagged = { ...devkit, reportsNoBoard: undefined };
+      expect(
+        matchDevice(twoBoards([unflagged, aptinex]), esp32).build,
+      ).toBeUndefined();
+      // Two silent boards are a registry error, not a choice.
+      const alsoSilent = {
+        ...aptinex,
+        reportedAs: undefined,
+        reportsNoBoard: true,
+      };
+      expect(
+        matchDevice(twoBoards([devkit, alsoSilent]), esp32).build,
+      ).toBeUndefined();
+      // A board that says what it reports is not silent, whatever the flag.
+      const contradictory = { ...aptinex, reportsNoBoard: true };
+      expect(
+        matchDevice(twoBoards([unflagged, contradictory]), esp32).build,
+      ).toBeUndefined();
+      // Nor while another board on the chip declares nothing: it may be the
+      // silent one, and its devices must not get the dev kit image.
+      const undeclared = {
+        id: "other-esp32-board",
+        target: "esp32" as const,
+        name: "Another ESP32 board",
+      };
+      expect(
+        matchDevice(twoBoards([devkit, aptinex, undeclared]), esp32).build,
+      ).toBeUndefined();
+      // A blank reportedAs is no name: a device reporting blanks is silent.
+      const blank = { ...aptinex, reportedAs: "  " };
+      expect(
+        matchDevice(twoBoards([devkit, blank]), esp32).build,
+      ).toBeUndefined();
+    });
+  });
+
   it("offers a named build to the board it names, and not to the other", () => {
     // options.board is what the DEVICE reports; the registry joins it to a
     // board id through reportedAs. Passing an id here would not resolve --
@@ -621,6 +729,24 @@ describe("parseIndex", () => {
     // One bad third-party entry must not empty the store.
     expect(parsed.projects).toHaveLength(1);
     expect(parsed.projects[0]?.id).toBe("cockpit");
+  });
+
+  it("keeps reportsNoBoard only when it is true", () => {
+    const parsed = parseIndex({
+      projects: [
+        {
+          ...cockpit,
+          boards: [
+            { id: "a", target: "esp32", reportsNoBoard: true },
+            { id: "b", target: "esp32", reportsNoBoard: "yes" },
+            { id: "c", target: "esp32" },
+          ],
+        },
+      ],
+    });
+    expect(
+      parsed.projects[0]?.boards?.map((board) => board.reportsNoBoard),
+    ).toEqual([true, undefined, undefined]);
   });
 
   it("rejects something that is not an index at all", () => {
@@ -917,6 +1043,35 @@ describe("manifestBoardId", () => {
     expect(manifestBoardId(gateway, undefined, undefined)).toBeNull();
     // Unless no chip has a sole board: then it is the app manifest anyway.
     expect(manifestBoardId(panels, undefined, undefined)).toBeUndefined();
+  });
+
+  it("puts a boardless device on the silent board where its chip has several", () => {
+    const esp32 = [
+      {
+        id: "esp32-devkit",
+        target: "esp32" as const,
+        name: "ESP32",
+        reportsNoBoard: true,
+      },
+      {
+        id: "aptinex-isolpoe",
+        target: "esp32" as const,
+        name: "Aptinex IsolPoE",
+        reportedAs: "Aptinex IsolPoE",
+      },
+    ];
+    expect(manifestBoardId(esp32, "esp32", undefined)).toBe("esp32-devkit");
+    expect(manifestBoardId(esp32, "esp32", "Aptinex IsolPoE")).toBe(
+      "aptinex-isolpoe",
+    );
+    expect(manifestBoardId(esp32, "esp32", undefined, false)).toBeNull();
+    expect(manifestBoardId(esp32, undefined, undefined)).toBeNull();
+    // Without the flag the chip has no answer for a silent device.
+    const unflagged = esp32.map((board) => ({
+      ...board,
+      reportsNoBoard: undefined,
+    }));
+    expect(manifestBoardId(unflagged, "esp32", undefined)).toBeUndefined();
   });
 
   it("resolves a reported board only through reportedAs", () => {
