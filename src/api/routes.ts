@@ -484,8 +484,9 @@ export function registerRoutes(
             deviceTarget(device),
             boardSettled(device.snapshot),
           );
-          // A device that names no board may read its chip's sole board's
-          // manifest, so until it reports the chip the path is a guess.
+          // A device that names no board may read the manifest of the board
+          // its chip's silent devices are (manifestBoardId), so until it
+          // reports the chip the path is a guess.
           if (resolved === null) {
             res.status(409).json({
               error:

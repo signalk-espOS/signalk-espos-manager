@@ -149,6 +149,7 @@ function parseBoards(raw: unknown): RegistryBoard[] | undefined | null {
       target: board.target,
       name: typeof board.name === "string" ? board.name : board.id,
       reportedAs: optionalString(board.reportedAs),
+      reportsNoBoard: board.reportsNoBoard === true ? true : undefined,
       runsOn: Array.isArray(board.runsOn) ? strings(board.runsOn) : undefined,
     });
   }
