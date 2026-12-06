@@ -39,7 +39,12 @@ jobs:
           node-version: "24"
           cache: npm
       - run: npm ci
+        env:
+          REQUIRE_UI_DEMO: "1"
       - run: npm run build
+        env:
+          # The site serves the device demo; never deploy the placeholder.
+          REQUIRE_UI_DEMO: "1"
       - name: Stage the site
         run: |
           # Pages serves this repository at /signalk-espos-manager/, which is

@@ -7,9 +7,11 @@
  * that were reviewed. `ESPOS_UI_DEMO_DIR` copies a local `ui/dist-demo`
  * instead, for trying an espOS change. With neither, a placeholder page says
  * the demo is not in this build: the plugin works without it, only the demo
- * arrow has nothing to show. An offline build outside CI falls back to that
- * placeholder too, so working on the plugin never needs GitHub; in CI, where
- * the published package is built, a failed download fails the build.
+ * arrow has nothing to show. An offline build falls back to that placeholder
+ * too, so working on the plugin never needs GitHub. Only `REQUIRE_UI_DEMO=1`
+ * (publish.yml, and the CI job that checks the pin) fails on a missed
+ * download. Plain `CI=true` must not: the Signal K plugin registry builds
+ * with it set and no network, and reads a failed build as untestable.
  *
  * It reports on stderr: `npm pack --json` runs the build through `prepare`,
  * and anything on stdout would break the JSON it prints.
@@ -31,6 +33,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const out = join(root, "public", "device-demo");
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 const pin = pkg.espos?.uiDemo;
+const required = /^(1|true|yes)$/i.test(process.env.REQUIRE_UI_DEMO ?? "");
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
@@ -54,8 +57,7 @@ if (local !== undefined && local !== "") {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     bytes = Buffer.from(await response.arrayBuffer());
   } catch (error) {
-    if (process.env.CI === "true")
-      throw new Error(`device-demo: ${url}: ${error}`);
+    if (required) throw new Error(`device-demo: ${url}: ${error}`);
     placeholder(`${url} unreachable (${error})`);
     process.exit(0);
   }
