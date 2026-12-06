@@ -31,3 +31,23 @@ jobs:
       # start() survives a real ServerAPI.
       enable-signalk-integration: true
       signalk-server-versions: '["latest"]'
+
+  # The plugin build takes a missing demo bundle as an offline build and
+  # writes a placeholder, so plugin-ci stays green on a bad espos.uiDemo
+  # pin. Fetching it here the way publish.yml does shows a bad pin on the
+  # pull request that sets it.
+  ui-demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.x"
+      - run: node scripts/device-demo.mjs
+        env:
+          REQUIRE_UI_DEMO: "1"
