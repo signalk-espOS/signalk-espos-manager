@@ -10,7 +10,7 @@ import { PUBLIC_FW_BASE } from "../config.js";
 import { isProvisionalId } from "../fleet/poller.js";
 import { boardSettled, snapshotTarget } from "../fleet/state.js";
 import { manifestPathFor } from "../mirror/manifest.js";
-import { needsOtaRepair } from "../ota/configure.js";
+import { needsOtaRepair, pathOf } from "../ota/configure.js";
 import type { DeviceHardware } from "../registry/hardware.js";
 import type { HardwareBoard } from "../registry/types.js";
 import type { CoprocessorInfo, DeviceRecord, Target } from "../types.js";
@@ -82,6 +82,9 @@ export type BoardIdFor = (
   boardRead: boolean,
 ) => string | undefined | null;
 
+/** How a device at this address reaches this server, scheme://host[:port]. */
+export type OriginFor = (address: string | undefined) => string;
+
 /** The catalogue board and jobs for a device's app and reported board. */
 export type HardwareFor = (
   app: string | undefined,
@@ -101,6 +104,7 @@ export function serializeDevice(
   keys?: KeyStore,
   boardIdFor?: BoardIdFor,
   hardwareFor?: HardwareFor,
+  originFor?: OriginFor,
 ): DeviceDto {
   const snapshot = record.snapshot;
   const info = snapshot?.info;
@@ -147,7 +151,7 @@ export function serializeDevice(
     otaState: snapshot?.ota?.state,
     otaError: snapshot?.ota?.lastError,
     manifestUrl: snapshot?.ota?.manifest?.url,
-    ...otaRepair(record, boardIdFor),
+    ...otaRepair(record, boardIdFor, originFor),
     sources: Object.keys(record.identity.sources),
   };
 }
@@ -162,6 +166,7 @@ export function serializeDevice(
 function otaRepair(
   record: DeviceRecord,
   boardIdFor?: BoardIdFor,
+  originFor?: OriginFor,
 ): {
   otaNeedsRepair?: boolean;
   otaRepairReason?: string;
@@ -176,7 +181,11 @@ function otaRepair(
     boardSettled(record.snapshot),
   );
   const cfg = record.snapshot?.otaConfig;
-  const configuredPath = cfg?.manifestPath ?? pathOf(manifest.url);
+  // A firmware without a SignalK client reads the URL, never the path.
+  const signalkClient = record.snapshot?.signalkClient !== false;
+  const configuredPath = signalkClient
+    ? (cfg?.manifestPath ?? pathOf(manifest.url))
+    : pathOf(cfg?.manifestUrl ?? manifest.url);
   // Without an index the right board cannot be named. A device already on one
   // of this app's manifests may well be right, and flagging it would invite a
   // "fix" that moves it to the wrong file.
@@ -197,6 +206,12 @@ function otaRepair(
       cfg.manifestPath,
       cfg.manifestUrl,
       expected,
+      {
+        signalkClient,
+        origin: signalkClient
+          ? undefined
+          : originFor?.(record.identity.addresses[0]),
+      },
     );
     return result.needed
       ? { otaNeedsRepair: true, otaRepairReason: result.reason }
@@ -228,16 +243,6 @@ function isManifestOf(app: string, path: string | undefined): boolean {
   return path.startsWith(prefix) && path.endsWith(".json");
 }
 
-/** The path part of a URL, or the input when it is already a path. */
-function pathOf(url: string | undefined): string | undefined {
-  if (url === undefined || url === "") return url;
-  try {
-    return new URL(url).pathname;
-  } catch {
-    return url;
-  }
-}
-
 export interface FleetDto {
   devices: DeviceDto[];
   summary: {
@@ -256,9 +261,10 @@ export function serializeFleet(
   keys?: KeyStore,
   boardIdFor?: BoardIdFor,
   hardwareFor?: HardwareFor,
+  originFor?: OriginFor,
 ): FleetDto {
   const devices = records.map((record) =>
-    serializeDevice(record, keys, boardIdFor, hardwareFor),
+    serializeDevice(record, keys, boardIdFor, hardwareFor, originFor),
   );
   return {
     devices,

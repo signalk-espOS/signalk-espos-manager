@@ -223,6 +223,12 @@ export interface DeviceSnapshot {
     manifestPath?: string;
     manifestUrl?: string;
   };
+  /**
+   * The firmware has espOS's SignalK client: its config has an `sk`
+   * namespace. Without the client `ota.manifest_src = "signalk"` cannot work.
+   * Known only when the config could be read.
+   */
+  signalkClient?: boolean;
   ota?: OtaStatus;
 }
 

@@ -287,6 +287,7 @@ async function enrich(
         manifestUrl:
           typeof o["manifest_url"] === "string" ? o["manifest_url"] : undefined,
       };
+      snapshot.signalkClient = "sk" in config;
     }
   } catch (error) {
     verdict(error);

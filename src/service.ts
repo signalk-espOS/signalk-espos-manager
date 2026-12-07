@@ -1168,7 +1168,7 @@ export class ManagerService {
    * the device already uses to reach us — the local interface address on the
    * same network as the device — so the URL works from where the device sits.
    */
-  private originReachableFrom(deviceAddress: string | undefined): string {
+  originReachableFrom(deviceAddress: string | undefined): string {
     const config = (
       this.app as unknown as { config?: { settings?: { port?: number } } }
     ).config;

@@ -130,6 +130,12 @@ connected to (`ota.manifest_src = signalk`), from this plugin's public webapp
 path. It can't use `/plugins/...`, because that needs an administrator login
 and a device has none. The plugin points each device at the right path for you.
 
+A firmware without espOS's Signal K client, such as the Zigbee coordinator,
+can't ask the server. The plugin gives it the full URL instead
+(`ota.manifest_src = url`), with the address the device reaches this server
+at. If that address changes, the device shows **Not set up for updates**
+again, and **Fix this** writes the new one.
+
 Firmware images are signed. A device only accepts an image signed with the key
 it was originally flashed with, so switching a device from one project to
 another is a USB operation, not an over-the-air one. The plugin says so rather

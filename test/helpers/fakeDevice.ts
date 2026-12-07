@@ -16,6 +16,8 @@ export interface FakeDeviceOptions {
   retryAfterS?: number;
   info?: Record<string, unknown>;
   ota?: Record<string, unknown>;
+  /** Served at GET /api/v1/config; without it that answers 404. */
+  config?: Record<string, unknown>;
 }
 
 export interface FakeDevice {
@@ -106,6 +108,10 @@ export async function startFakeDevice(
         available: null,
         ...state.options.ota,
       });
+      return;
+    }
+    if (path === "/api/v1/config" && state.options.config !== undefined) {
+      send(200, state.options.config);
       return;
     }
     send(404, { error: "not found" });

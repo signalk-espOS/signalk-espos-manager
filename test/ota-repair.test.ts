@@ -163,6 +163,78 @@ describe("otaNeedsRepair", () => {
     expect(dto.otaNeedsRepair).toBe(false);
   });
 
+  describe("on a firmware without a SignalK client", () => {
+    // Issue #110: the Zigbee coordinator has no espos_sk, so "signalk" fails
+    // every check, and only the full URL works.
+    const appUrl =
+      "http://192.168.0.148/signalk-espos-manager/fw/cockpit/manifest.json";
+    const withoutClient = (
+      otaConfig: Parameters<typeof record>[1],
+    ): DeviceRecord => {
+      const rec = record("", otaConfig);
+      rec.snapshot!.signalkClient = false;
+      return rec;
+    };
+
+    it("flags the signalk source", () => {
+      const dto = serializeDevice(
+        withoutClient({
+          manifestSrc: "signalk",
+          manifestPath: "/signalk-espos-manager/fw/cockpit/manifest.json",
+        }),
+      );
+      expect(dto.otaNeedsRepair).toBe(true);
+      expect(dto.otaRepairReason).toMatch(/no SignalK client/);
+    });
+
+    it("accepts the full URL of the expected manifest", () => {
+      const dto = serializeDevice(
+        withoutClient({ manifestSrc: "url", manifestUrl: appUrl }),
+      );
+      expect(dto.otaNeedsRepair).toBe(false);
+    });
+
+    it("flags the full URL of another server", () => {
+      const originFor = (): string => "http://192.168.0.10:80";
+      const elsewhere = serializeDevice(
+        withoutClient({ manifestSrc: "url", manifestUrl: appUrl }),
+        undefined,
+        undefined,
+        undefined,
+        originFor,
+      );
+      expect(elsewhere.otaNeedsRepair).toBe(true);
+      expect(elsewhere.otaRepairReason).toContain("192.168.0.148");
+
+      const here = serializeDevice(
+        withoutClient({
+          manifestSrc: "url",
+          manifestUrl: appUrl.replace("192.168.0.148", "192.168.0.10"),
+        }),
+        undefined,
+        undefined,
+        undefined,
+        originFor,
+      );
+      expect(here.otaNeedsRepair).toBe(false);
+    });
+
+    it("judges a board manifest by the URL before the index loads", () => {
+      const dto = serializeDevice(
+        withoutClient({
+          manifestSrc: "url",
+          manifestPath: "/plugins/signalk-espos-updates/manifest.json",
+          manifestUrl:
+            "http://192.168.0.148/signalk-espos-manager/fw/cockpit/manifest-waveshare-p4-touch-x-7.json",
+        }),
+        undefined,
+        () => null,
+      );
+      // The stale path is ignored in url mode, so it must not count.
+      expect(dto.otaNeedsRepair).toBe(false);
+    });
+  });
+
   it("still flags a device pointed elsewhere before the index loads", () => {
     const dto = serializeDevice(
       record("", {

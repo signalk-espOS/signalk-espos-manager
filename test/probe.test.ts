@@ -105,6 +105,39 @@ describe("probeDevice against an open device", () => {
   });
 });
 
+describe("probeDevice and the SignalK client", () => {
+  // Issue #110: a firmware without espos_sk has no `sk` namespace and cannot
+  // use manifest_src "signalk".
+  const ota = { manifest_src: "url", manifest_url: "", manifest_path: "" };
+
+  it("sees the client in the config's sk namespace", async () => {
+    device = await startFakeDevice({ config: { ota, sk: {} } });
+    const result = await probeDevice({
+      identity: identityFor(device),
+      keys: await freshKeys(),
+    });
+    expect(result.snapshot?.signalkClient).toBe(true);
+  });
+
+  it("sees a firmware without one", async () => {
+    device = await startFakeDevice({ config: { ota } });
+    const result = await probeDevice({
+      identity: identityFor(device),
+      keys: await freshKeys(),
+    });
+    expect(result.snapshot?.signalkClient).toBe(false);
+  });
+
+  it("leaves it unknown when the config cannot be read", async () => {
+    device = await startFakeDevice();
+    const result = await probeDevice({
+      identity: identityFor(device),
+      keys: await freshKeys(),
+    });
+    expect(result.snapshot?.signalkClient).toBeUndefined();
+  });
+});
+
 describe("probeDevice against a keyed device", () => {
   it("uses the fleet key and reads the protected endpoints", async () => {
     device = await startFakeDevice({ key: "secret-key" });
