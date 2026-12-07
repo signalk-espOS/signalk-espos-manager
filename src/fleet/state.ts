@@ -158,6 +158,19 @@ export class FleetState {
   ): void {
     const record = this.devices.get(id);
     if (record === undefined) return;
+    // Only a config read that worked may change what is known about the
+    // SignalK client. A busy device failing that one read must not turn a
+    // firmware without the client back into one that "has" it, which would
+    // make "Fix this" write the source it cannot use. Another app on the
+    // address may be built differently, so that starts unknown.
+    const previous = record.snapshot;
+    if (
+      snapshot.signalkClient === undefined &&
+      previous?.signalkClient !== undefined &&
+      previous.app === snapshot.app
+    ) {
+      snapshot.signalkClient = previous.signalkClient;
+    }
     record.snapshot = snapshot;
     record.auth = auth;
     record.lastOkProbeAt = now;

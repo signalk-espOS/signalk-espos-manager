@@ -279,6 +279,29 @@ describe("configureOta on a firmware without a SignalK client", () => {
     expect(puts()).toBe(0);
   });
 
+  it("refuses a loopback address and writes nothing", async () => {
+    // With no network address the server's origin falls back to 127.0.0.1,
+    // which on the device would point at the device itself.
+    const { client, puts } = await startConfigDevice();
+    for (const origin of [
+      "http://127.0.0.1:3000",
+      "http://localhost",
+      "http://[::1]:80",
+    ]) {
+      await expect(
+        configureOta({
+          client,
+          app: "cockpit",
+          channel: "stable",
+          publicBase: PUBLIC_FW_BASE,
+          origin,
+          signalkClient: false,
+        }),
+      ).rejects.toThrow(/no network address the device can reach/);
+    }
+    expect(puts()).toBe(0);
+  });
+
   it("reports a device that silently ignored the URL", async () => {
     const { client } = await startConfigDevice({ frozen: true });
     await expect(

@@ -143,6 +143,15 @@ export async function configureOta(
         "client, so it needs the server's address, and none is known",
     );
   }
+  if (!viaServer && isLoopback(options.origin ?? "")) {
+    // originReachableFrom() falls back to 127.0.0.1 when the server has no
+    // network address. Stored on the device, that URL points at the device
+    // itself and stays wrong after the network is back.
+    throw new Error(
+      "cannot point this device at the mirror: this server has no network " +
+        "address the device can reach — check the server's network connection",
+    );
+  }
   const url = viaServer
     ? undefined
     : `${(options.origin ?? "").replace(/\/$/, "")}${path}`;
@@ -228,6 +237,16 @@ export async function configureOta(
         typeof applied.channel === "string" ? applied.channel : undefined,
     },
   };
+}
+
+/** 127.0.0.0/8, ::1 or localhost: a device given it looks at itself. */
+function isLoopback(origin: string): boolean {
+  try {
+    const host = new URL(origin).hostname.replace(/^\[|\]$/g, "");
+    return host === "localhost" || host === "::1" || host.startsWith("127.");
+  } catch {
+    return false;
+  }
 }
 
 /** The path part of a URL, or the input when it is already a path. */
