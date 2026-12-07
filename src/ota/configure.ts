@@ -13,6 +13,12 @@
  * empty `manifest_url`, the device is not even looking at that path — it is
  * looking nowhere. Writing the path alone would fix nothing, so both fields
  * are always written together.
+ *
+ * `signalk` works only on a firmware with espOS's SignalK client (`espos_sk`),
+ * which builds the URL from the server it talks to. Without the client espOS
+ * fails every check with "manifest source is signalk, but this firmware has no
+ * SignalK client" rather than fall back to `manifest_url`. Such a device, the
+ * Zigbee coordinator for one, gets `manifest_src = "url"` and the full URL.
  */
 
 import { DeviceUnreachableError, type DeviceClient } from "../device/client.js";
@@ -31,10 +37,16 @@ export interface ConfigureOtaOptions {
    */
   boardId?: string;
   /**
-   * How this device reaches the server, as scheme://host[:port]. Used only to
-   * check the assembled URL fits the device's 168-byte buffer before writing.
+   * How this device reaches the server, as scheme://host[:port]. Checks the
+   * assembled URL fits the device's 168-byte buffer before writing, and is
+   * the URL's start on a device without a SignalK client.
    */
   origin?: string;
+  /**
+   * The firmware has espOS's SignalK client. Without it the device is given
+   * the full manifest URL, which needs `origin`.
+   */
+  signalkClient?: boolean;
   /** Leave auto-install alone unless explicitly set. */
   autoInstall?: boolean;
   /**
@@ -124,11 +136,30 @@ export async function configureOta(
     }
   }
 
-  const ota: Record<string, unknown> = {
-    manifest_src: "signalk",
-    manifest_path: path,
-    channel: options.channel,
-  };
+  const viaServer = options.signalkClient ?? true;
+  if (!viaServer && options.origin === undefined) {
+    throw new Error(
+      "cannot point this device at the mirror: its firmware has no SignalK " +
+        "client, so it needs the server's address, and none is known",
+    );
+  }
+  if (!viaServer && isLoopback(options.origin ?? "")) {
+    // originReachableFrom() falls back to 127.0.0.1 when the server has no
+    // network address. Stored on the device, that URL points at the device
+    // itself and stays wrong after the network is back.
+    throw new Error(
+      "cannot point this device at the mirror: this server has no network " +
+        "address the device can reach — check the server's network connection",
+    );
+  }
+  const url = viaServer
+    ? undefined
+    : `${(options.origin ?? "").replace(/\/$/, "")}${path}`;
+  const ota: Record<string, unknown> =
+    url === undefined
+      ? { manifest_src: "signalk", manifest_path: path }
+      : { manifest_src: "url", manifest_url: url };
+  ota.channel = options.channel;
   if (options.autoInstall !== undefined) {
     ota.auto_install = options.autoInstall;
   }
@@ -178,11 +209,19 @@ export async function configureOta(
       : undefined;
   const appliedSrc =
     typeof applied.manifest_src === "string" ? applied.manifest_src : undefined;
+  const appliedUrl =
+    typeof applied.manifest_url === "string" ? applied.manifest_url : undefined;
 
-  if (appliedSrc !== "signalk" || appliedPath !== path) {
+  if (url === undefined && (appliedSrc !== "signalk" || appliedPath !== path)) {
     throw new Error(
       `the device did not accept the update source: it reports ` +
         `manifest_src=${String(appliedSrc)} manifest_path=${String(appliedPath)}`,
+    );
+  }
+  if (url !== undefined && (appliedSrc !== "url" || appliedUrl !== url)) {
+    throw new Error(
+      `the device did not accept the update source: it reports ` +
+        `manifest_src=${String(appliedSrc)} manifest_url=${String(appliedUrl)}`,
     );
   }
 
@@ -193,14 +232,54 @@ export async function configureOta(
     applied: {
       manifestSrc: appliedSrc,
       manifestPath: appliedPath,
-      manifestUrl:
-        typeof applied.manifest_url === "string"
-          ? applied.manifest_url
-          : undefined,
+      manifestUrl: appliedUrl,
       channel:
         typeof applied.channel === "string" ? applied.channel : undefined,
     },
   };
+}
+
+/** 127.0.0.0/8, ::1 or localhost: a device given it looks at itself. */
+function isLoopback(origin: string): boolean {
+  try {
+    const host = new URL(origin).hostname.replace(/^\[|\]$/g, "");
+    return host === "localhost" || host === "::1" || host.startsWith("127.");
+  } catch {
+    return false;
+  }
+}
+
+/** The path part of a URL, or the input when it is already a path. */
+export function pathOf(url: string | undefined): string | undefined {
+  if (url === undefined || url === "") return url;
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return url;
+  }
+}
+
+/** The firmware's side of the repair check. */
+export interface OtaRepairDevice {
+  /** The firmware has espOS's SignalK client (the default). */
+  signalkClient?: boolean;
+  /**
+   * How the device reaches this server, as scheme://host[:port]. Without a
+   * SignalK client the device's URL must start with it, so a server that
+   * moved is flagged. Unknown, only the URL's path is compared.
+   */
+  origin?: string;
+}
+
+/** Same origin and path, so an explicit default port makes no difference. */
+function sameUrl(a: string, b: string): boolean {
+  try {
+    const x = new URL(a);
+    const y = new URL(b);
+    return x.origin === y.origin && x.pathname === y.pathname;
+  } catch {
+    return a === b;
+  }
 }
 
 /**
@@ -209,13 +288,46 @@ export async function configureOta(
  * Used to flag the devices in the field that still carry the stale default, so
  * the UI can offer a one-click repair rather than leaving an operator to
  * wonder why a device never finds an update.
+ *
+ * On a firmware without a SignalK client, `url` is the only source that
+ * works, and its URL names this server's address.
  */
 export function needsOtaRepair(
   manifestSrc: string | undefined,
   manifestPath: string | undefined,
   manifestUrl: string | undefined,
   expectedPath: string,
+  device: OtaRepairDevice = {},
 ): { needed: boolean; reason?: string } {
+  if (device.signalkClient === false) {
+    if (manifestSrc === "signalk") {
+      return {
+        needed: true,
+        reason:
+          "this device's firmware has no SignalK client, so it cannot ask " +
+          "the server for updates",
+      };
+    }
+    if (
+      manifestSrc === "url" &&
+      manifestUrl !== undefined &&
+      manifestUrl !== ""
+    ) {
+      const right =
+        device.origin === undefined
+          ? pathOf(manifestUrl) === expectedPath
+          : sameUrl(
+              manifestUrl,
+              `${device.origin.replace(/\/$/, "")}${expectedPath}`,
+            );
+      return right
+        ? { needed: false }
+        : {
+            needed: true,
+            reason: `this device looks for updates at ${manifestUrl}`,
+          };
+    }
+  }
   if (manifestSrc === "signalk" && manifestPath === expectedPath) {
     return { needed: false };
   }

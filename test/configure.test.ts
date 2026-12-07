@@ -241,6 +241,82 @@ describe("configureOta", () => {
   });
 });
 
+describe("configureOta on a firmware without a SignalK client", () => {
+  // Issue #110: without espos_sk, manifest_src "signalk" fails every check.
+  const url = `http://192.168.0.148${EXPECTED_PATH}`;
+
+  it("writes the url source and the full URL, and confirms them", async () => {
+    const { client, config } = await startConfigDevice();
+    const result = await configureOta({
+      client,
+      app: "cockpit",
+      channel: "stable",
+      publicBase: PUBLIC_FW_BASE,
+      origin: "http://192.168.0.148/",
+      signalkClient: false,
+    });
+    expect(result.applied.manifestSrc).toBe("url");
+    expect(result.applied.manifestUrl).toBe(url);
+    expect(result.changed).toContain("ota.manifest_url");
+    const ota = config.ota as Record<string, unknown>;
+    expect(ota.manifest_src).toBe("url");
+    expect(ota.manifest_url).toBe(url);
+    // espOS ignores the path in url mode, so it is left as it was.
+    expect(ota.manifest_path).toBe(STALE_PATH);
+  });
+
+  it("refuses without the server's address and writes nothing", async () => {
+    const { client, puts } = await startConfigDevice();
+    await expect(
+      configureOta({
+        client,
+        app: "cockpit",
+        channel: "stable",
+        publicBase: PUBLIC_FW_BASE,
+        signalkClient: false,
+      }),
+    ).rejects.toThrow(/no SignalK client.*address/);
+    expect(puts()).toBe(0);
+  });
+
+  it("refuses a loopback address and writes nothing", async () => {
+    // With no network address the server's origin falls back to 127.0.0.1,
+    // which on the device would point at the device itself.
+    const { client, puts } = await startConfigDevice();
+    for (const origin of [
+      "http://127.0.0.1:3000",
+      "http://localhost",
+      "http://[::1]:80",
+    ]) {
+      await expect(
+        configureOta({
+          client,
+          app: "cockpit",
+          channel: "stable",
+          publicBase: PUBLIC_FW_BASE,
+          origin,
+          signalkClient: false,
+        }),
+      ).rejects.toThrow(/no network address the device can reach/);
+    }
+    expect(puts()).toBe(0);
+  });
+
+  it("reports a device that silently ignored the URL", async () => {
+    const { client } = await startConfigDevice({ frozen: true });
+    await expect(
+      configureOta({
+        client,
+        app: "cockpit",
+        channel: "stable",
+        publicBase: PUBLIC_FW_BASE,
+        origin: "http://192.168.0.148",
+        signalkClient: false,
+      }),
+    ).rejects.toThrow(/did not accept the update source.*manifest_url/);
+  });
+});
+
 describe("configureOta against a device that is still booting", () => {
   it("retries once when the device did not answer, then succeeds", async () => {
     // Simulates the case seen on the boat: "Fix this" clicked on a panel
@@ -389,6 +465,63 @@ describe("needsOtaRepair", () => {
     );
     expect(result.needed).toBe(true);
     expect(result.reason).toContain("8090");
+  });
+
+  it("flags the signalk source on a firmware without a SignalK client", () => {
+    const result = needsOtaRepair("signalk", EXPECTED_PATH, "", EXPECTED_PATH, {
+      signalkClient: false,
+    });
+    expect(result.needed).toBe(true);
+    expect(result.reason).toMatch(/no SignalK client/);
+  });
+
+  it("accepts the full URL on a firmware without a SignalK client", () => {
+    expect(
+      needsOtaRepair(
+        "url",
+        STALE_PATH,
+        `http://192.168.0.148${EXPECTED_PATH}`,
+        EXPECTED_PATH,
+        { signalkClient: false },
+      ).needed,
+    ).toBe(false);
+  });
+
+  it("names the wrong URL on a firmware without a SignalK client", () => {
+    const result = needsOtaRepair(
+      "url",
+      STALE_PATH,
+      "http://192.168.0.148:8090/manifest.json",
+      EXPECTED_PATH,
+      { signalkClient: false },
+    );
+    expect(result.needed).toBe(true);
+    expect(result.reason).toContain("8090");
+  });
+
+  it("flags a URL on another server's address", () => {
+    // The server moved, or the device was set up by another one.
+    const device = { signalkClient: false, origin: "http://192.168.0.10:80" };
+    const at = (origin: string): boolean =>
+      needsOtaRepair(
+        "url",
+        STALE_PATH,
+        `${origin}${EXPECTED_PATH}`,
+        EXPECTED_PATH,
+        device,
+      ).needed;
+    expect(at("http://192.168.0.10")).toBe(false); // :80 is http's default
+    expect(at("http://192.168.0.10:80")).toBe(false);
+    expect(at("http://192.168.0.148")).toBe(true);
+    expect(at("http://192.168.0.10:3000")).toBe(true);
+  });
+
+  it("still says nowhere for an empty URL without a SignalK client", () => {
+    const result = needsOtaRepair("url", STALE_PATH, "", EXPECTED_PATH, {
+      signalkClient: false,
+    });
+    expect(result.needed).toBe(true);
+    expect(result.reason).toMatch(/not looking for updates anywhere/);
   });
 
   it("reports a device pointing at another public path", () => {

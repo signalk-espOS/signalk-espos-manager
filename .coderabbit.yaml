@@ -418,9 +418,13 @@ reviews:
         charge. `orchestrator.ts`: `maxConcurrent` default 1, pause after
         any failure, one job per device ever, `drain()` re-drains via
         `queueMicrotask`. `configure.ts`: writes `ota.manifest_src =
-        "signalk"` and `manifest_path` under the webapp mount, reads it
-        back and compares; `needsOtaRepair` covers url mode with an empty
-        URL, any path under `/plugins/`, or a wrong path. Flag any change
+        "signalk"` and `manifest_path` under the webapp mount, or, for a
+        firmware without espOS's SignalK client (no `sk` namespace in its
+        config), `manifest_src = "url"` and the full `manifest_url` from
+        `originReachableFrom()`; reads it back and compares.
+        `needsOtaRepair` covers url mode with an empty URL, any path under
+        `/plugins/`, a wrong path, and on a firmware without the client
+        the signalk source or a URL on another origin. Flag any change
         that makes a job retry a rollback, cancel mid-flash, or drop the
         pause-after-failure.
 

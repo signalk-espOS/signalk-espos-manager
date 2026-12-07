@@ -195,6 +195,39 @@ describe("FleetState", () => {
     expect(boardSettled(after)).toBe(false);
   });
 
+  it("keeps a known SignalK client across a probe that read no config", () => {
+    // Issue #110: forgetting "no client" makes "Fix this" write the signalk
+    // source, which that firmware cannot use.
+    const fleet = new FleetState();
+    fleet.applyIdentities(new Map([["2be9", identity("2be9")]]), NOW);
+    fleet.recordSuccess(
+      "2be9",
+      { ...snapshot(), signalkClient: false },
+      "open",
+      NOW,
+    );
+    fleet.recordSuccess("2be9", snapshot(), "open", NOW + 1);
+    expect(fleet.get("2be9")?.snapshot?.signalkClient).toBe(false);
+
+    // A config read that worked decides.
+    fleet.recordSuccess(
+      "2be9",
+      { ...snapshot(), signalkClient: true },
+      "open",
+      NOW + 2,
+    );
+    expect(fleet.get("2be9")?.snapshot?.signalkClient).toBe(true);
+
+    // Another app on the address starts unknown.
+    fleet.recordSuccess(
+      "2be9",
+      { ...snapshot(), app: "ble_gateway" },
+      "open",
+      NOW + 3,
+    );
+    expect(fleet.get("2be9")?.snapshot?.signalkClient).toBeUndefined();
+  });
+
   it("knows the board only once it is reported or info was read", () => {
     expect(boardSettled(snapshot())).toBe(false);
     expect(boardSettled({ ...snapshot(), board: "  " })).toBe(false);

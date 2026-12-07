@@ -102,6 +102,7 @@ export function registerRoutes(
           (app, board, target, boardRead) =>
             service.boardIdFor(app, board, target, boardRead),
           (app, board) => service.hardwareFor(app, board),
+          (address) => service.originReachableFrom(address),
         ),
         fleetKey: service.fleetKeyStatus(),
         // With the devices, so the web app never shows one mode's fleet
@@ -128,6 +129,7 @@ export function registerRoutes(
           (app, board, target, boardRead) =>
             service.boardIdFor(app, board, target, boardRead),
           (app, board) => service.hardwareFor(app, board),
+          (address) => service.originReachableFrom(address),
         ),
       );
     }),
@@ -519,6 +521,8 @@ export function registerRoutes(
             channel: settings?.ota.channel ?? "stable",
             publicBase: PUBLIC_FW_BASE,
             boardId,
+            origin: service.originReachableFrom(address),
+            signalkClient: device.snapshot?.signalkClient !== false,
           });
           service.fleet.setOtaConfig(id, {
             manifestSrc: result.applied.manifestSrc,
