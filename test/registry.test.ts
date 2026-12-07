@@ -1137,4 +1137,23 @@ describe("parseIndex lists", () => {
     // Absent stays absent: an entry without boards is not one with none.
     expect(d?.boards).toBeUndefined();
   });
+  it("keeps a flash need only when it is a size", () => {
+    const parsed = parseIndex({
+      projects: [
+        {
+          id: "g",
+          app: "g",
+          targets: ["esp32c6"],
+          boards: [
+            { id: "ok", target: "esp32c6", flashMinBytes: 8388608 },
+            { id: "text", target: "esp32c6", flashMinBytes: "8MB" },
+            { id: "zero", target: "esp32c6", flashMinBytes: 0 },
+          ],
+        },
+      ],
+    });
+    expect(
+      parsed.projects[0]?.boards?.map((board) => board.flashMinBytes),
+    ).toEqual([8388608, undefined, undefined]);
+  });
 });

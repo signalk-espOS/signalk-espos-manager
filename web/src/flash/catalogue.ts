@@ -97,6 +97,8 @@ export interface CatalogueBoard {
    */
   runsOn?: string[];
   support?: Support;
+  /** The least flash this project's image needs on this board, in bytes. */
+  flashMinBytes?: number;
 }
 
 /**
@@ -214,6 +216,11 @@ export interface BoardOffer {
   /** How far the project has tested this firmware on this board. */
   support?: Support;
   /**
+   * The least flash the project needs on this board, so a list can say so
+   * before someone picks it rather than only refuse at write time.
+   */
+  flashMinBytes?: number;
+  /**
    * What the project says about running on this board, where the board card
    * does not already say it: one image shared by several boards explains
    * itself here rather than on each board.
@@ -287,6 +294,14 @@ function releasesNewestFirst(project: CatalogueProject): CatalogueRelease[] {
   );
 }
 
+/* The page can read the public index directly, past the plugin's checks, and
+ * a string or 0 here would print as "NaN MB" and pass every comparison. */
+function positiveBytes(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? value
+    : undefined;
+}
+
 /**
  * Build a FlashBuild from one release's entry for this board.
  *
@@ -321,6 +336,7 @@ function toBuild(
     repo: project.repo,
     notesUrl: release.notesUrl,
     official: project.official,
+    flashMinBytes: positiveBytes(board.flashMinBytes),
   };
 }
 
@@ -363,6 +379,7 @@ function offerFor(
     repo: project.repo,
     official: project.official,
     deprecated: project.deprecated,
+    flashMinBytes: positiveBytes(board.flashMinBytes),
   };
 
   const found: FlashBuild[] = [];

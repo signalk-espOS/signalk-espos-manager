@@ -50,6 +50,12 @@ export interface PreflightInput {
   detectedFlashBytes?: number;
   /** The image about to be written. */
   imageBytes: number;
+  /** The least flash the project needs on this board (registry `flashMinBytes`). */
+  flashMinBytes?: number;
+  /** The flash size the chosen image is laid out for, when one was picked per size. */
+  layoutFlashBytes?: number;
+  /** The project's name, for messages about the project rather than the file. */
+  projectName?: string;
   /** First 64 KiB is enough to check the header. */
   imageHead?: Uint8Array;
   /** Address the image will be written at; merged images go to 0. */
@@ -103,6 +109,42 @@ export function checkFit(input: PreflightInput): CheckResult {
   }
   const mb = (n: number): string => `${(n / (1024 * 1024)).toFixed(1)} MB`;
 
+  // Checked ahead of the image size: "the firmware is 5.9 MB" tells nobody
+  // what to buy, and the image size is not the requirement anyway (two update
+  // slots are). Only on a measured size: a guessed one is handled below.
+  // A release that ships an image laid out for this smaller chip knows better
+  // than the board's stated need.
+  const need =
+    input.layoutFlashBytes !== undefined &&
+    input.flashMinBytes !== undefined &&
+    input.layoutFlashBytes < input.flashMinBytes
+      ? undefined
+      : input.flashMinBytes;
+  if (
+    need !== undefined &&
+    input.flashSizeDetected !== false &&
+    input.detectedFlashBytes < need
+  ) {
+    return {
+      id: "fit",
+      ok: false,
+      message:
+        `${input.projectName ?? "This firmware"} needs a board with at least ` +
+        `${wholeMb(need)} of flash, and this board has ` +
+        `${wholeMb(input.detectedFlashBytes)}, so it cannot run here. Use a ` +
+        `board with ${wholeMb(need)} or more.`,
+    };
+  }
+
+  // A guess must not block, but a guess below the need is worth saying.
+  const short =
+    input.flashSizeDetected === false &&
+    need !== undefined &&
+    input.detectedFlashBytes < need
+      ? ` ${input.projectName ?? "This firmware"} needs at least ` +
+        `${wholeMb(need)}: check the board's specification before writing.`
+      : "";
+
   if (input.imageBytes > input.detectedFlashBytes) {
     // An ASSUMED size must not block a write. esptool-js falls back to "4MB"
     // when it cannot read the flash id, and a fallback that is too small makes
@@ -124,7 +166,8 @@ export function checkFit(input: PreflightInput): CheckResult {
           `size could not be read — ${mb(input.detectedFlashBytes)} is a ` +
           `guess, not a measurement, and it would be too small. Check the ` +
           `board's specification: if it really is this small the write will ` +
-          `run out of room partway.`,
+          `run out of room partway.` +
+          short,
       };
     }
     return {
@@ -142,7 +185,8 @@ export function checkFit(input: PreflightInput): CheckResult {
       ok: true,
       message:
         `Fits in an assumed ${mb(input.detectedFlashBytes)} — this board's ` +
-        `flash size could not be read.`,
+        `flash size could not be read.` +
+        short,
     };
   }
   // A small image can still be laid out for more flash than the chip has. The
@@ -165,6 +209,12 @@ export function checkFit(input: PreflightInput): CheckResult {
     ok: true,
     message: `Fits in ${(input.detectedFlashBytes / (1024 * 1024)).toFixed(0)} MB of flash.`,
   };
+}
+
+/** A flash size as people read it on a shop page: "8 MB", "16 MB". */
+export function wholeMb(bytes: number): string {
+  const n = bytes / (1024 * 1024);
+  return `${Number.isInteger(n) ? n : n.toFixed(1)} MB`;
 }
 
 /** The flash size field of a bootloader image header, by its code. */

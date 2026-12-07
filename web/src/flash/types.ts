@@ -59,6 +59,8 @@ export interface FlashBuild {
   boardId?: string;
   /** True when the build was made with a throwaway key: no future updates. */
   unsigned?: boolean;
+  /** The least flash the project needs on the board, from the registry. */
+  flashMinBytes?: number;
   /**
    * The release channel, so a prerelease can be labelled rather than silently
    * offered as though it were stable.

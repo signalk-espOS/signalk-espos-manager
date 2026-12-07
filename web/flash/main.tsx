@@ -49,7 +49,11 @@ import {
   IMAGE_HEAD_BYTES,
   parsePartitionTable,
 } from "../src/flash/partitions.js";
-import { preflight, type PreflightReport } from "../src/flash/preflight.js";
+import {
+  preflight,
+  wholeMb,
+  type PreflightReport,
+} from "../src/flash/preflight.js";
 import type { FlashBuild, Target } from "../src/flash/types.js";
 import "../src/style.css";
 
@@ -320,6 +324,42 @@ function clueText(likely: LikelyBoard, installed?: AppDescription): string {
 }
 
 /**
+ * The flash a project needs on a board, said before anyone picks it. Most
+ * cheap boards come in 4, 8 and 16 MB versions that look identical, and the
+ * write-time refusal arrives only after someone has bought and plugged in
+ * the wrong one.
+ */
+function FlashNeed({
+  min,
+  have,
+  build,
+}: {
+  min: number;
+  have?: number;
+  build?: FlashBuild;
+}) {
+  /* A release can ship an image laid out for the smaller chip, which the
+   * write then picks (forFlash) and the fit check accepts. */
+  const smallerFits = (build?.mergedByFlash ?? []).some(
+    (image) =>
+      have !== undefined && image.flashBytes <= have && image.flashBytes < min,
+  );
+  if (have !== undefined && have < min && !smallerFits) {
+    return (
+      <span class="small offer-note warn-text">
+        Needs at least {wholeMb(min)} of flash. The board you connected has{" "}
+        {wholeMb(have)}, so this will not fit.
+      </span>
+    );
+  }
+  return (
+    <span class="muted small offer-note">
+      Needs a board with at least {wholeMb(min)} of flash.
+    </span>
+  );
+}
+
+/**
  * One board and everything it can run.
  *
  * `prefer` puts the projects a use case named first, so someone who came for
@@ -336,6 +376,7 @@ function BoardEntryView({
   likely,
   leading = false,
   installed,
+  connectedFlash,
 }: {
   entry: BoardEntry;
   matches: boolean;
@@ -347,6 +388,8 @@ function BoardEntryView({
   likely?: LikelyBoard;
   leading?: boolean;
   installed?: AppDescription;
+  /** The connected board's measured flash, when it uses this entry's chip. */
+  connectedFlash?: number;
 }) {
   const offers = [...entry.offers].sort(
     (a, b) =>
@@ -452,6 +495,13 @@ function BoardEntryView({
                   <span class="flash-meta">{mb(offer.build.mergedBytes)}</span>
                 </button>
                 <EsposLine build={offer.build} latest={esposLatest} />
+                {offer.flashMinBytes !== undefined && (
+                  <FlashNeed
+                    min={offer.flashMinBytes}
+                    have={connectedFlash}
+                    build={offer.build}
+                  />
+                )}
                 {offer.boardNotes !== undefined && (
                   <span class="muted small offer-note">{offer.boardNotes}</span>
                 )}
@@ -475,6 +525,13 @@ function BoardEntryView({
                 </span>
                 {offer.reason !== undefined && (
                   <span class="muted small">{offer.reason}</span>
+                )}
+                {offer.flashMinBytes !== undefined && (
+                  <FlashNeed
+                    min={offer.flashMinBytes}
+                    have={connectedFlash}
+                    build={offer.build}
+                  />
                 )}
                 {offer.boardNotes !== undefined && (
                   <span class="muted small">{offer.boardNotes}</span>
@@ -556,12 +613,31 @@ function App() {
     })();
   }, []);
 
-  const boardsFor = (chosen: FlashBuild): { id: string; name: string }[] => {
+  /* Only a measured size, and only for a board on the connected chip: a
+   * guessed 4 MB must not tell someone their 16 MB board is too small. */
+  const flashOn = (target: Target): number | undefined =>
+    activeConnection()?.target === target &&
+    profile?.target === target &&
+    profile.flashSizeDetected !== false
+      ? profile.flashBytes
+      : undefined;
+
+  const boardsOf = (chosen: FlashBuild) => {
     const project = (projects ?? []).find((p) => p.id === chosen.projectId);
-    return (project?.boards ?? [])
-      .filter((b) => b.target === chosen.target)
-      .map((b) => ({ id: b.id, name: b.name }));
+    return (project?.boards ?? []).filter((b) => b.target === chosen.target);
   };
+  const boardsFor = (chosen: FlashBuild): { id: string; name: string }[] =>
+    boardsOf(chosen).map((b) => ({ id: b.id, name: b.name }));
+  /* A board picked in the chooser can need more flash than the one the offer
+   * came from. */
+  const needFor = (
+    chosen: FlashBuild,
+    board: string | undefined,
+  ): number | undefined =>
+    board === undefined
+      ? chosen.flashMinBytes
+      : (boardsOf(chosen).find((b) => b.id === board)?.flashMinBytes ??
+        chosen.flashMinBytes);
 
   const runChecks = (
     chosen: FlashBuild,
@@ -576,6 +652,9 @@ function App() {
         detectedFlashBytes: connection?.flashBytes,
         flashSizeDetected: connection?.flashSizeDetected,
         imageBytes: chosen.mergedBytes ?? 0,
+        flashMinBytes: needFor(chosen, board),
+        layoutFlashBytes: chosen.layoutFlashBytes,
+        projectName: chosen.projectName,
         imageHead,
         writeAddress: 0,
         candidateBoards: boardsFor(chosen),
@@ -1000,6 +1079,7 @@ function App() {
                   <BoardEntryView
                     entry={openBoard}
                     matches={activeConnection()?.target === openBoard.target}
+                    connectedFlash={flashOn(openBoard.target)}
                     busy={busy}
                     esposLatest={esposLatest}
                     onPick={(b) => void onPick(b)}
@@ -1079,6 +1159,7 @@ function App() {
                           key={entry.id}
                           entry={entry}
                           matches={activeConnection()?.target === entry.target}
+                          connectedFlash={flashOn(entry.target)}
                           busy={busy}
                           esposLatest={esposLatest}
                           onPick={(b) => void onPick(b)}

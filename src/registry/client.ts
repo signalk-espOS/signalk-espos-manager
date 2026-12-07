@@ -151,6 +151,7 @@ function parseBoards(raw: unknown): RegistryBoard[] | undefined | null {
       reportedAs: optionalString(board.reportedAs),
       reportsNoBoard: board.reportsNoBoard === true ? true : undefined,
       runsOn: Array.isArray(board.runsOn) ? strings(board.runsOn) : undefined,
+      flashMinBytes: positiveNumber(board.flashMinBytes),
     });
   }
   return boards;
@@ -177,6 +178,14 @@ function parseReleases(raw: unknown): RegistryRelease[] | undefined {
       },
     ];
   });
+}
+
+// Compared and printed as a size; a string or 0 would read as "NaN MB" and
+// pass every comparison.
+function positiveNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? value
+    : undefined;
 }
 
 function optionalString(value: unknown): string | undefined {

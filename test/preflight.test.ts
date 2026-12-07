@@ -23,6 +23,7 @@ import {
   imageFlashBytes,
   preflight,
   SAFE_FLASH_PARAMS,
+  wholeMb,
   type PreflightInput,
 } from "../web/src/flash/preflight.js";
 
@@ -123,6 +124,97 @@ describe("checkFit", () => {
 
   it("allows the write when the flash size is unknown", () => {
     expect(checkFit(input({ detectedFlashBytes: undefined })).ok).toBe(true);
+  });
+
+  it("names the project's flash need rather than the image size", () => {
+    const result = checkFit(
+      input({
+        detectedTarget: "esp32c6",
+        buildTarget: "esp32c6",
+        detectedFlashBytes: 4 * 1024 * 1024,
+        imageBytes: 6_225_920,
+        flashMinBytes: 8 * 1024 * 1024,
+        projectName: "BLE Gateway",
+      }),
+    );
+    expect(result.ok).toBe(false);
+    expect(result.message).toBe(
+      "BLE Gateway needs a board with at least 8 MB of flash, and this " +
+        "board has 4 MB, so it cannot run here. Use a board with 8 MB or more.",
+    );
+  });
+
+  it("refuses a board below the need even when the image itself fits", () => {
+    const result = checkFit(
+      input({
+        detectedFlashBytes: 4 * 1024 * 1024,
+        imageBytes: 2_000_000,
+        flashMinBytes: 8 * 1024 * 1024,
+      }),
+    );
+    expect(result.ok).toBe(false);
+    expect(result.message).toMatch(/^This firmware needs .* 8 MB/);
+  });
+
+  it("does not hold a guessed flash size against the need, but says it", () => {
+    const result = checkFit(
+      input({
+        detectedFlashBytes: 4 * 1024 * 1024,
+        flashSizeDetected: false,
+        imageBytes: 2_000_000,
+        flashMinBytes: 8 * 1024 * 1024,
+        projectName: "BLE Gateway",
+      }),
+    );
+    expect(result.ok).toBe(true);
+    expect(result.message).toMatch(
+      /could not be read\. BLE Gateway needs at least 8 MB: check/,
+    );
+  });
+
+  it("names the need when the image is bigger than a guessed size", () => {
+    const result = checkFit(
+      input({
+        detectedFlashBytes: 4 * 1024 * 1024,
+        flashSizeDetected: false,
+        imageBytes: 6_225_920,
+        flashMinBytes: 8 * 1024 * 1024,
+      }),
+    );
+    expect(result.ok).toBe(true);
+    expect(result.message).toMatch(
+      /partway\. This firmware needs at least 8 MB/,
+    );
+  });
+
+  it("trusts an image the release laid out for this smaller chip", () => {
+    const result = checkFit(
+      input({
+        detectedFlashBytes: 4 * 1024 * 1024,
+        imageBytes: 2_000_000,
+        flashMinBytes: 8 * 1024 * 1024,
+        layoutFlashBytes: 4 * 1024 * 1024,
+      }),
+    );
+    expect(result.ok).toBe(true);
+  });
+
+  it("passes a board that meets the need", () => {
+    const result = checkFit(
+      input({
+        detectedFlashBytes: 8 * 1024 * 1024,
+        imageBytes: 6_225_920,
+        flashMinBytes: 8 * 1024 * 1024,
+      }),
+    );
+    expect(result.ok).toBe(true);
+  });
+});
+
+describe("wholeMb", () => {
+  it("reads like a shop page", () => {
+    expect(wholeMb(8 * 1024 * 1024)).toBe("8 MB");
+    expect(wholeMb(1.5 * 1024 * 1024)).toBe("1.5 MB");
   });
 });
 
