@@ -172,6 +172,21 @@ describe("checkFit", () => {
     );
   });
 
+  it("names the need when the image is bigger than a guessed size", () => {
+    const result = checkFit(
+      input({
+        detectedFlashBytes: 4 * 1024 * 1024,
+        flashSizeDetected: false,
+        imageBytes: 6_225_920,
+        flashMinBytes: 8 * 1024 * 1024,
+      }),
+    );
+    expect(result.ok).toBe(true);
+    expect(result.message).toMatch(
+      /partway\. This firmware needs at least 8 MB/,
+    );
+  });
+
   it("trusts an image the release laid out for this smaller chip", () => {
     const result = checkFit(
       input({

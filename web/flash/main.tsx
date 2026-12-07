@@ -329,8 +329,22 @@ function clueText(likely: LikelyBoard, installed?: AppDescription): string {
  * write-time refusal arrives only after someone has bought and plugged in
  * the wrong one.
  */
-function FlashNeed({ min, have }: { min: number; have?: number }) {
-  if (have !== undefined && have < min) {
+function FlashNeed({
+  min,
+  have,
+  build,
+}: {
+  min: number;
+  have?: number;
+  build?: FlashBuild;
+}) {
+  /* A release can ship an image laid out for the smaller chip, which the
+   * write then picks (forFlash) and the fit check accepts. */
+  const smallerFits = (build?.mergedByFlash ?? []).some(
+    (image) =>
+      have !== undefined && image.flashBytes <= have && image.flashBytes < min,
+  );
+  if (have !== undefined && have < min && !smallerFits) {
     return (
       <span class="small offer-note warn-text">
         Needs at least {wholeMb(min)} of flash. The board you connected has{" "}
@@ -482,7 +496,11 @@ function BoardEntryView({
                 </button>
                 <EsposLine build={offer.build} latest={esposLatest} />
                 {offer.flashMinBytes !== undefined && (
-                  <FlashNeed min={offer.flashMinBytes} have={connectedFlash} />
+                  <FlashNeed
+                    min={offer.flashMinBytes}
+                    have={connectedFlash}
+                    build={offer.build}
+                  />
                 )}
                 {offer.boardNotes !== undefined && (
                   <span class="muted small offer-note">{offer.boardNotes}</span>
@@ -509,7 +527,11 @@ function BoardEntryView({
                   <span class="muted small">{offer.reason}</span>
                 )}
                 {offer.flashMinBytes !== undefined && (
-                  <FlashNeed min={offer.flashMinBytes} have={connectedFlash} />
+                  <FlashNeed
+                    min={offer.flashMinBytes}
+                    have={connectedFlash}
+                    build={offer.build}
+                  />
                 )}
                 {offer.boardNotes !== undefined && (
                   <span class="muted small">{offer.boardNotes}</span>

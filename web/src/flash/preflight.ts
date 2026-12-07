@@ -136,6 +136,15 @@ export function checkFit(input: PreflightInput): CheckResult {
     };
   }
 
+  // A guess must not block, but a guess below the need is worth saying.
+  const short =
+    input.flashSizeDetected === false &&
+    need !== undefined &&
+    input.detectedFlashBytes < need
+      ? ` ${input.projectName ?? "This firmware"} needs at least ` +
+        `${wholeMb(need)}: check the board's specification before writing.`
+      : "";
+
   if (input.imageBytes > input.detectedFlashBytes) {
     // An ASSUMED size must not block a write. esptool-js falls back to "4MB"
     // when it cannot read the flash id, and a fallback that is too small makes
@@ -157,7 +166,8 @@ export function checkFit(input: PreflightInput): CheckResult {
           `size could not be read — ${mb(input.detectedFlashBytes)} is a ` +
           `guess, not a measurement, and it would be too small. Check the ` +
           `board's specification: if it really is this small the write will ` +
-          `run out of room partway.`,
+          `run out of room partway.` +
+          short,
       };
     }
     return {
@@ -170,12 +180,6 @@ export function checkFit(input: PreflightInput): CheckResult {
   }
 
   if (input.flashSizeDetected === false) {
-    // A guess must not block, but a guess below the need is worth saying.
-    const short =
-      need !== undefined && input.detectedFlashBytes < need
-        ? ` ${input.projectName ?? "This firmware"} needs at least ` +
-          `${wholeMb(need)}: check the board's specification before writing.`
-        : "";
     return {
       id: "fit",
       ok: true,
