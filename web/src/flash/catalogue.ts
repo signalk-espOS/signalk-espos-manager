@@ -294,6 +294,14 @@ function releasesNewestFirst(project: CatalogueProject): CatalogueRelease[] {
   );
 }
 
+/* The page can read the public index directly, past the plugin's checks, and
+ * a string or 0 here would print as "NaN MB" and pass every comparison. */
+function positiveBytes(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? value
+    : undefined;
+}
+
 /**
  * Build a FlashBuild from one release's entry for this board.
  *
@@ -328,7 +336,7 @@ function toBuild(
     repo: project.repo,
     notesUrl: release.notesUrl,
     official: project.official,
-    flashMinBytes: board.flashMinBytes,
+    flashMinBytes: positiveBytes(board.flashMinBytes),
   };
 }
 
@@ -371,7 +379,7 @@ function offerFor(
     repo: project.repo,
     official: project.official,
     deprecated: project.deprecated,
-    flashMinBytes: board.flashMinBytes,
+    flashMinBytes: positiveBytes(board.flashMinBytes),
   };
 
   const found: FlashBuild[] = [];

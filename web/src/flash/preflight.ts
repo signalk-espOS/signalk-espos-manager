@@ -52,6 +52,8 @@ export interface PreflightInput {
   imageBytes: number;
   /** The least flash the project needs on this board (registry `flashMinBytes`). */
   flashMinBytes?: number;
+  /** The flash size the chosen image is laid out for, when one was picked per size. */
+  layoutFlashBytes?: number;
   /** The project's name, for messages about the project rather than the file. */
   projectName?: string;
   /** First 64 KiB is enough to check the header. */
@@ -110,19 +112,27 @@ export function checkFit(input: PreflightInput): CheckResult {
   // Checked ahead of the image size: "the firmware is 5.9 MB" tells nobody
   // what to buy, and the image size is not the requirement anyway (two update
   // slots are). Only on a measured size: a guessed one is handled below.
-  if (
+  // A release that ships an image laid out for this smaller chip knows better
+  // than the board's stated need.
+  const need =
+    input.layoutFlashBytes !== undefined &&
     input.flashMinBytes !== undefined &&
+    input.layoutFlashBytes < input.flashMinBytes
+      ? undefined
+      : input.flashMinBytes;
+  if (
+    need !== undefined &&
     input.flashSizeDetected !== false &&
-    input.detectedFlashBytes < input.flashMinBytes
+    input.detectedFlashBytes < need
   ) {
     return {
       id: "fit",
       ok: false,
       message:
         `${input.projectName ?? "This firmware"} needs a board with at least ` +
-        `${wholeMb(input.flashMinBytes)} of flash, and this board has ` +
+        `${wholeMb(need)} of flash, and this board has ` +
         `${wholeMb(input.detectedFlashBytes)}, so it cannot run here. Use a ` +
-        `board with ${wholeMb(input.flashMinBytes)} or more.`,
+        `board with ${wholeMb(need)} or more.`,
     };
   }
 
@@ -160,12 +170,19 @@ export function checkFit(input: PreflightInput): CheckResult {
   }
 
   if (input.flashSizeDetected === false) {
+    // A guess must not block, but a guess below the need is worth saying.
+    const short =
+      need !== undefined && input.detectedFlashBytes < need
+        ? ` ${input.projectName ?? "This firmware"} needs at least ` +
+          `${wholeMb(need)}: check the board's specification before writing.`
+        : "";
     return {
       id: "fit",
       ok: true,
       message:
         `Fits in an assumed ${mb(input.detectedFlashBytes)} — this board's ` +
-        `flash size could not be read.`,
+        `flash size could not be read.` +
+        short,
     };
   }
   // A small image can still be laid out for more flash than the chip has. The

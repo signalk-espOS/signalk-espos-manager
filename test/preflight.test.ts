@@ -156,13 +156,29 @@ describe("checkFit", () => {
     expect(result.message).toMatch(/^This firmware needs .* 8 MB/);
   });
 
-  it("does not hold a guessed flash size against the need", () => {
+  it("does not hold a guessed flash size against the need, but says it", () => {
     const result = checkFit(
       input({
         detectedFlashBytes: 4 * 1024 * 1024,
         flashSizeDetected: false,
         imageBytes: 2_000_000,
         flashMinBytes: 8 * 1024 * 1024,
+        projectName: "BLE Gateway",
+      }),
+    );
+    expect(result.ok).toBe(true);
+    expect(result.message).toMatch(
+      /could not be read\. BLE Gateway needs at least 8 MB: check/,
+    );
+  });
+
+  it("trusts an image the release laid out for this smaller chip", () => {
+    const result = checkFit(
+      input({
+        detectedFlashBytes: 4 * 1024 * 1024,
+        imageBytes: 2_000_000,
+        flashMinBytes: 8 * 1024 * 1024,
+        layoutFlashBytes: 4 * 1024 * 1024,
       }),
     );
     expect(result.ok).toBe(true);
