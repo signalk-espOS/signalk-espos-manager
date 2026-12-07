@@ -50,6 +50,10 @@ export interface PreflightInput {
   detectedFlashBytes?: number;
   /** The image about to be written. */
   imageBytes: number;
+  /** The least flash the project needs on this board (registry `flashMinBytes`). */
+  flashMinBytes?: number;
+  /** The project's name, for messages about the project rather than the file. */
+  projectName?: string;
   /** First 64 KiB is enough to check the header. */
   imageHead?: Uint8Array;
   /** Address the image will be written at; merged images go to 0. */
@@ -102,6 +106,25 @@ export function checkFit(input: PreflightInput): CheckResult {
     };
   }
   const mb = (n: number): string => `${(n / (1024 * 1024)).toFixed(1)} MB`;
+
+  // Checked ahead of the image size: "the firmware is 5.9 MB" tells nobody
+  // what to buy, and the image size is not the requirement anyway (two update
+  // slots are). Only on a measured size: a guessed one is handled below.
+  if (
+    input.flashMinBytes !== undefined &&
+    input.flashSizeDetected !== false &&
+    input.detectedFlashBytes < input.flashMinBytes
+  ) {
+    return {
+      id: "fit",
+      ok: false,
+      message:
+        `${input.projectName ?? "This firmware"} needs a board with at least ` +
+        `${wholeMb(input.flashMinBytes)} of flash, and this board has ` +
+        `${wholeMb(input.detectedFlashBytes)}, so it cannot run here. Use a ` +
+        `board with ${wholeMb(input.flashMinBytes)} or more.`,
+    };
+  }
 
   if (input.imageBytes > input.detectedFlashBytes) {
     // An ASSUMED size must not block a write. esptool-js falls back to "4MB"
@@ -165,6 +188,12 @@ export function checkFit(input: PreflightInput): CheckResult {
     ok: true,
     message: `Fits in ${(input.detectedFlashBytes / (1024 * 1024)).toFixed(0)} MB of flash.`,
   };
+}
+
+/** A flash size as people read it on a shop page: "8 MB", "16 MB". */
+export function wholeMb(bytes: number): string {
+  const n = bytes / (1024 * 1024);
+  return `${Number.isInteger(n) ? n : n.toFixed(1)} MB`;
 }
 
 /** The flash size field of a bootloader image header, by its code. */

@@ -100,6 +100,21 @@ describe("boardCatalogue", () => {
     );
   });
 
+  it("carries a board's flash need to the offer and its builds", () => {
+    const needy: CatalogueProject = {
+      ...cockpit,
+      boards: (cockpit.boards ?? []).map((b) => ({
+        ...b,
+        flashMinBytes: 16 * 1024 * 1024,
+      })),
+    };
+    for (const entry of boardCatalogue([needy])) {
+      const offer = entry.offers[0];
+      expect(offer?.flashMinBytes).toBe(16 * 1024 * 1024);
+      expect(offer?.build?.flashMinBytes).toBe(16 * 1024 * 1024);
+    }
+  });
+
   it("withholds a board-agnostic image where several boards share the chip", () => {
     const agnostic: CatalogueProject = {
       ...cockpit,
