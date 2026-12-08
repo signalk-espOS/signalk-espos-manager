@@ -6,8 +6,45 @@
  * model is for consumers, and the detail belongs in the plugin's own API.
  */
 
-import type { Path, PathValue, ServerAPI } from "@signalk/server-api";
+import type {
+  Meta,
+  Path,
+  PathValue,
+  ServerAPI,
+  Update,
+} from "@signalk/server-api";
 import type { DeviceRecord } from "../types.js";
+
+/**
+ * What each app was told: the timeout and the paths declared with it.
+ *
+ * The values are republished after every poll cycle, so each path gets a
+ * timeout of a few poll intervals. With stale data detection on, the server's
+ * 60 s default would otherwise null them whenever a cycle runs a little long,
+ * while a stuck poller or a device that left the fleet still times out.
+ */
+const declared = new WeakMap<
+  ServerAPI,
+  { timeoutS: number; paths: Set<Path> }
+>();
+
+/**
+ * The timeout for the fleet paths: three times the poll interval plus the
+ * longest cycle seen, since a cycle probes devices one after another and each
+ * address that does not answer adds its probe timeout. Whole minutes, so a
+ * slightly slower cycle does not declare the paths again.
+ */
+export function fleetTimeoutS(
+  pollIntervalS: number,
+  longestCycleS: number,
+): number {
+  return Math.ceil((3 * (pollIntervalS + longestCycleS)) / 60) * 60;
+}
+
+/** Forgets what `app` was told, so the next publish declares every path. */
+export function forgetFleetDeclarations(app: ServerAPI): void {
+  declared.delete(app);
+}
 
 /** Signal K path segments must not contain dots or spaces. */
 function sanitize(segment: string): string {
@@ -18,6 +55,7 @@ export function publishFleetDeltas(
   app: ServerAPI,
   pluginId: string,
   devices: DeviceRecord[],
+  timeoutS: number,
 ): void {
   const values: PathValue[] = [];
 
@@ -56,5 +94,19 @@ export function publishFleetDeltas(
   });
 
   if (values.length === 0) return;
-  app.handleMessage(pluginId, { updates: [{ values }] });
+
+  let record = declared.get(app);
+  if (record?.timeoutS !== timeoutS) {
+    record = { timeoutS, paths: new Set() };
+    declared.set(app, record);
+  }
+  const meta: Meta[] = [];
+  for (const { path } of values) {
+    if (record.paths.has(path)) continue;
+    record.paths.add(path);
+    meta.push({ path, value: { timeout: timeoutS } });
+  }
+  const updates: Update[] =
+    meta.length > 0 ? [{ meta }, { values }] : [{ values }];
+  app.handleMessage(pluginId, { updates });
 }

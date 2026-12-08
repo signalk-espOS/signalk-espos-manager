@@ -25,8 +25,8 @@ export interface PollerOptions {
   /** Signal K's debug/error sinks. */
   log: (message: string) => void;
   onError: (message: string) => void;
-  /** Called after every cycle, for status line and delta publication. */
-  onCycle?: () => void;
+  /** Called after every cycle with its duration, for status line and delta publication. */
+  onCycle?: (durationMs: number) => void;
   now?: () => number;
   fetchImpl?: typeof fetch;
   /** Injectable so tests never open a multicast socket. */
@@ -175,13 +175,15 @@ export class FleetPoller {
   async cycle(): Promise<void> {
     if (!this.running || this.cycling) return;
     this.cycling = true;
+    // Monotonic: the wall clock jumps when the time is first synced after boot.
+    const startedAt = performance.now();
     try {
       await this.runCycle();
     } catch (error) {
       this.options.onError(`poll cycle failed: ${String(error)}`);
     } finally {
       this.cycling = false;
-      this.options.onCycle?.();
+      this.options.onCycle?.(performance.now() - startedAt);
       this.schedule();
     }
   }
