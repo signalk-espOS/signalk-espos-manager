@@ -5,6 +5,7 @@ import {
   isPrerelease,
   type CatalogueProject,
 } from "../flash/catalogue.js";
+import { wholeMb } from "../flash/preflight.js";
 import type { FlashBuild } from "../flash/types.js";
 
 /** Where the HTTPS-hosted copy of the flasher lives. */
@@ -82,6 +83,24 @@ export function FlashPage() {
                 <a href={candidate.mergedUrl} rel="noreferrer">
                   {label(candidate)}
                 </a>
+                {/* The default image is laid out for the largest flash the
+                    project ships for, so on a smaller chip esptool fails
+                    partway through writing it. The per-size layouts are the
+                    only ones that fit there (registry#37). */}
+                {(candidate.mergedByFlash ?? []).length > 0 && (
+                  <span class="muted small">
+                    {" · for "}
+                    {(candidate.mergedByFlash ?? []).map((image, i) => (
+                      <span key={image.flashBytes}>
+                        {i > 0 && ", "}
+                        <a href={image.url} rel="noreferrer">
+                          {wholeMb(image.flashBytes)}
+                        </a>
+                      </span>
+                    ))}
+                    {" flash"}
+                  </span>
+                )}
               </li>
             ))}
           </ul>
