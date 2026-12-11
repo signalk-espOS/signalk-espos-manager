@@ -17,7 +17,11 @@ import {
   type EsposDeviceBroker,
 } from "./broker/index.js";
 import { boardSettled, FleetState, snapshotTarget } from "./fleet/state.js";
-import { publishFleetDeltas } from "./fleet/deltas.js";
+import {
+  fleetTimeoutS,
+  forgetFleetDeclarations,
+  publishFleetDeltas,
+} from "./fleet/deltas.js";
 import { DayNightPublisher } from "./sky/dayNight.js";
 import { FirmwareStore } from "./mirror/store.js";
 import {
@@ -69,6 +73,8 @@ export class ManagerService {
   private keys?: KeyStore;
   private poller?: FleetPoller;
   private settings?: ManagerSettings;
+  /** The last poll cycles' durations, for the fleet paths' timeout. */
+  private recentCyclesS: number[] = [];
   private started = false;
   /** Devices auto-provisioning gave up on; one try each per plugin start. */
   private provisionTried = new Set<string>();
@@ -127,6 +133,10 @@ export class ManagerService {
     if (this.started) await this.stop();
     this.settings = settings;
     this.started = true;
+    const generation = this.generation;
+    // The user may have edited the paths' metadata since the last start.
+    forgetFleetDeclarations(this.app);
+    this.recentCyclesS = [];
 
     // First, so a key store or mirror failure below cannot take the panels'
     // night dimming down with it.
@@ -194,7 +204,15 @@ export class ManagerService {
           // A discovery hiccup is a logged event, not a red plugin.
           this.app.debug(message);
         },
-        onCycle: () => {
+        onCycle: (durationMs) => {
+          // A window, so one outage does not raise the timeout for good. A
+          // cycle of the poller before a restart does not count.
+          if (generation === this.generation) {
+            this.recentCyclesS = [
+              ...this.recentCyclesS,
+              durationMs / 1000,
+            ].slice(-RECENT_CYCLES);
+          }
           this.report();
           this.runKeyWork();
         },
@@ -1179,6 +1197,8 @@ export class ManagerService {
 
   /** Status line plus deltas, after every cycle. */
   private report(): void {
+    // A poll cycle or OTA job still running when the plugin stops ends later.
+    if (!this.started) return;
     try {
       this.app.setPluginStatus(
         this.isDemo
@@ -1187,14 +1207,26 @@ export class ManagerService {
       );
       // Virtual devices stay out of the server's data model, where they
       // would read as real ones to every other client.
-      if (!this.isDemo) {
-        publishFleetDeltas(this.app, PLUGIN_ID, this.fleet.list());
+      const settings = this.settings;
+      if (!this.isDemo && settings !== undefined) {
+        publishFleetDeltas(
+          this.app,
+          PLUGIN_ID,
+          this.fleet.list(),
+          fleetTimeoutS(
+            settings.discovery.pollIntervalS,
+            Math.max(0, ...this.recentCyclesS),
+          ),
+        );
       }
     } catch (error) {
       this.app.debug(`reporting failed: ${String(error)}`);
     }
   }
 }
+
+/** How many poll cycles the fleet paths' timeout looks back on. */
+const RECENT_CYCLES = 10;
 
 /** The mirror's folder for co-processor images, beside the apps' own. */
 const COPROCESSOR_APP = "espos-coprocessor";
