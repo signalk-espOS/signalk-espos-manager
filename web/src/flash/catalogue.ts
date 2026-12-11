@@ -302,6 +302,21 @@ function positiveBytes(value: unknown): number | undefined {
     : undefined;
 }
 
+/* Same reason: a malformed list must cost that build its per-size images,
+ * not take the whole flash page down when it is mapped over. */
+function flashImages(value: unknown): FlashImage[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const images = value.filter(
+    (i): i is FlashImage =>
+      typeof i === "object" &&
+      i !== null &&
+      positiveBytes((i as FlashImage).flashBytes) !== undefined &&
+      typeof (i as FlashImage).url === "string" &&
+      (i as FlashImage).url !== "",
+  );
+  return images.length > 0 ? images : undefined;
+}
+
 /**
  * Build a FlashBuild from one release's entry for this board.
  *
@@ -321,7 +336,7 @@ function toBuild(
     mergedUrl: b.mergedUrl as string,
     mergedWebUrl: b.mergedWebUrl,
     mergedBytes: b.mergedBytes,
-    mergedByFlash: b.mergedByFlash,
+    mergedByFlash: flashImages(b.mergedByFlash),
     otaBytes: b.otaBytes,
     boardId: b.boardId,
     unsigned: isUnsignedBuild(project, b) || undefined,

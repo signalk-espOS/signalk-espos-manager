@@ -1195,4 +1195,37 @@ describe("forFlash", () => {
     expect(forFlash(build!, 8 * MB, false)).toBe(build);
     expect(forFlash(build!, undefined, true)).toBe(build);
   });
+
+  it("drops a malformed per-size list rather than failing on it", () => {
+    const withImages = (mergedByFlash: unknown) =>
+      allBuilds([
+        {
+          ...gateway,
+          releases: [
+            {
+              version: "1.3.0",
+              channel: "stable",
+              builds: [
+                {
+                  target: "esp32c6",
+                  mergedUrl: "https://example.invalid/merged.bin",
+                  mergedByFlash,
+                } as never,
+              ],
+            },
+          ],
+        },
+      ]).find((b) => b.target === "esp32c6");
+    expect(withImages("invalid")?.mergedByFlash).toBeUndefined();
+    expect(
+      withImages([
+        { flashBytes: "4MB", url: "https://example.invalid/4mb.bin" },
+        { flashBytes: 8 * MB, url: "" },
+        null,
+        { flashBytes: 16 * MB, url: "https://example.invalid/16mb.bin" },
+      ])?.mergedByFlash,
+    ).toEqual([
+      { flashBytes: 16 * MB, url: "https://example.invalid/16mb.bin" },
+    ]);
+  });
 });
